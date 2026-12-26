@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.log
+android/build/
+android/assets/www/
+android/debug.keystore
+.DS_Store
+*.tmp

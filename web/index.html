@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#11161d" />
+  <meta name="description" content="Vanguard FPS — 3D tactical multiplayer FPS game with smart AI bots, serverless LAN/hotspot play, and WebSocket rooms." />
+  <link rel="icon" type="image/png" href="./favicon.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <title>Vanguard FPS</title>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div id="damage-vignette"></div>
+  <div id="scope-overlay" class="hidden"></div>
+
+  <!-- MAIN MENU OVERLAY -->
+  <main id="menu-overlay" class="menu-overlay">
+    <div class="menu-panel">
+      <div>
+        <div class="brand">
+          <img src="./icon-192.png" alt="Vanguard FPS emblem" class="brand-icon" />
+          <div>
+            <h1>VANGUARD <span>FPS</span></h1>
+            <div class="brand-sub">Tactical Arena &bull; Bots &amp; Multiplayer</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-row" role="tablist">
+        <button class="tab-btn active" data-tab="bots" id="tab-bots" role="tab">VS Bots</button>
+        <button class="tab-btn" data-tab="multiplayer" id="tab-mp" role="tab">Multiplayer</button>
+        <button class="tab-btn" data-tab="settings" id="tab-settings" role="tab">Settings</button>
+      </div>
+
+      <!-- TAB: VS BOTS -->
+      <section class="card" id="panel-bots">
+        <div>
+          <label class="field-label" for="player-name">Callsign</label>
+          <input class="input-text" id="player-name" type="text" maxlength="14" value="VANGUARD" placeholder="Enter callsign" />
+        </div>
+
+        <div>
+          <span class="field-label">Arena Map</span>
+          <div class="chip-row" data-group="map">
+            <button class="chip selected" data-val="outpost">Sunlit Outpost</button>
+            <button class="chip" data-val="foundry">Iron Foundry</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <span class="field-label">Mode</span>
+            <div class="chip-row" data-group="mode">
+              <button class="chip selected" data-val="ffa">FFA</button>
+              <button class="chip" data-val="tdm">TDM</button>
+            </div>
+          </div>
+          <div>
+            <span class="field-label">Difficulty</span>
+            <div class="chip-row" data-group="difficulty">
+              <button class="chip" data-val="recruit">Easy</button>
+              <button class="chip selected" data-val="veteran">Med</button>
+              <button class="chip" data-val="elite">Pro</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label class="field-label" for="bot-count">Bots: <span id="bot-count-val">5</span></label>
+            <div class="range-row">
+              <input id="bot-count" type="range" min="1" max="7" value="5" />
+            </div>
+          </div>
+          <div>
+            <label class="field-label" for="target-kills">Kill Limit</label>
+            <select class="select-input" id="target-kills">
+              <option value="10">10 Kills</option>
+              <option value="15" selected>15 Kills</option>
+              <option value="25">25 Kills</option>
+              <option value="40">40 Kills</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <span class="field-label">Primary Loadout</span>
+          <div class="chip-row" data-group="weapon">
+            <button class="chip selected" data-val="vx47">VX-47</button>
+            <button class="chip" data-val="k90">K-90</button>
+            <button class="chip" data-val="m24">M-24</button>
+            <button class="chip" data-val="p12">P-12</button>
+          </div>
+        </div>
+
+        <button class="btn-primary" id="btn-deploy">Deploy Match</button>
+      </section>
+
+      <!-- TAB: MULTIPLAYER -->
+      <section class="card hidden" id="panel-multiplayer">
+        <div id="mp-connect-view" style="display:flex;flex-direction:column;gap:12px;">
+          <div id="android-lan-box" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+            <span class="field-label">LAN / Hotspot (No Server Needed)</span>
+            <button class="btn-primary" id="btn-host-lan">Host LAN Match On This Phone</button>
+            <div id="lan-rooms-list" class="lan-list"></div>
+          </div>
+
+          <div>
+            <label class="field-label" for="mp-server-url">WebSocket Server / Host IP</label>
+            <input class="input-text" id="mp-server-url" type="text" placeholder="ws://192.168.43.1:8765" />
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label class="field-label" for="mp-room-code">Room Code (Optional)</label>
+              <input class="input-text" id="mp-room-code" type="text" maxlength="6" placeholder="ABCD" style="text-transform:uppercase;" />
+            </div>
+            <div style="display:flex;align-items:flex-end;">
+              <button class="btn-secondary" id="btn-join-mp">Join Room</button>
+            </div>
+          </div>
+
+          <button class="btn-secondary" id="btn-create-mp">Create Online / LAN Room</button>
+          <div class="mp-status" id="mp-status">Connect to a Wi-Fi/hotspot host phone, or run <code>node server/server.js</code> for dedicated multiplayer rooms.</div>
+        </div>
+
+        <!-- ACTIVE ROOM LOBBY -->
+        <div id="mp-lobby-view" class="hidden" style="display:flex;flex-direction:column;gap:11px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <div class="field-label" style="margin-bottom:2px;">Room Code</div>
+              <div id="lobby-code" style="font-family:var(--font-mono);font-size:24px;font-weight:800;color:var(--amber);letter-spacing:0.16em;">----</div>
+            </div>
+            <div id="lobby-host-info" style="font-size:11px;color:var(--muted);text-align:right;max-width:210px;"></div>
+          </div>
+
+          <div class="lobby-players" id="lobby-players"></div>
+
+          <div id="lobby-host-controls" class="grid-2">
+            <div>
+              <label class="field-label" for="lobby-map">Map</label>
+              <select class="select-input" id="lobby-map">
+                <option value="outpost">Sunlit Outpost</option>
+                <option value="foundry">Iron Foundry</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="lobby-mode">Mode</label>
+              <select class="select-input" id="lobby-mode">
+                <option value="ffa">Free For All</option>
+                <option value="tdm">Team Deathmatch</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="lobby-bots">Fill Bots: <span id="lobby-bots-val">2</span></label>
+              <input id="lobby-bots" type="range" min="0" max="6" value="2" style="width:100%;accent-color:var(--amber);" />
+            </div>
+            <div>
+              <label class="field-label" for="lobby-target">Kill Limit</label>
+              <select class="select-input" id="lobby-target">
+                <option value="10">10 Kills</option>
+                <option value="15" selected>15 Kills</option>
+                <option value="25">25 Kills</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <button class="btn-secondary" id="btn-switch-team">Switch Team</button>
+            <button class="btn-secondary btn-danger" id="btn-leave-lobby">Leave Room</button>
+          </div>
+          <button class="btn-primary" id="btn-start-mp">Start Match</button>
+        </div>
+      </section>
+
+      <!-- TAB: SETTINGS -->
+      <section class="card hidden" id="panel-settings">
+        <div>
+          <label class="field-label" for="set-sens">Look Sensitivity</label>
+          <div class="range-row">
+            <input id="set-sens" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
+            <span class="range-val" id="set-sens-val">1.0</span>
+          </div>
+        </div>
+        <div>
+          <label class="field-label" for="set-vol">SFX Volume</label>
+          <div class="range-row">
+            <input id="set-vol" type="range" min="0" max="1" step="0.05" value="0.7" />
+            <span class="range-val" id="set-vol-val">70%</span>
+          </div>
+        </div>
+        <label class="toggle-row">
+          <span>Mobile Auto-Fire (on enemy lock)</span>
+          <input type="checkbox" id="set-autofire" />
+        </label>
+        <label class="toggle-row">
+          <span>Show Touch Controls</span>
+          <input type="checkbox" id="set-touch" />
+        </label>
+        <label class="toggle-row">
+          <span>Mute Audio</span>
+          <input type="checkbox" id="set-mute" />
+        </label>
+      </section>
+
+      <div class="controls-hint">
+        Desktop: <kbd>WASD</kbd> Move &bull; <kbd>Mouse</kbd> Aim &bull; <kbd>LMB</kbd> Fire &bull; <kbd>RMB</kbd> ADS &bull; <kbd>R</kbd> Reload &bull; <kbd>1-4</kbd> Swap &bull; <kbd>Space</kbd> Jump &bull; <kbd>Shift</kbd> Sprint &bull; <kbd>C</kbd> Crouch &bull; <kbd>P</kbd>/<kbd>Tab</kbd> Pause
+      </div>
+    </div>
+  </main>
+
+  <!-- IN-GAME HUD -->
+  <div id="hud" class="hidden">
+    <canvas id="radar-canvas" width="140" height="140"></canvas>
+
+    <div class="top-scoreboard" id="top-scoreboard">
+      <span class="score-blue" id="hud-score-left">0</span>
+      <span class="match-timer" id="hud-timer">05:00</span>
+      <span class="score-orange" id="hud-score-right">0</span>
+      <span class="ping-badge hidden" id="hud-ping">12ms</span>
+    </div>
+
+    <div class="top-right-hud">
+      <button class="hud-icon-btn" id="btn-pause">PAUSE</button>
+      <div class="kill-feed" id="kill-feed"></div>
+    </div>
+
+    <div id="crosshair">
+      <div class="ch-line ch-top"></div>
+      <div class="ch-line ch-bottom"></div>
+      <div class="ch-line ch-left"></div>
+      <div class="ch-line ch-right"></div>
+      <div class="ch-dot"></div>
+    </div>
+
+    <svg id="hitmarker" viewBox="0 0 28 28">
+      <line x1="4" y1="4" x2="10" y2="10" stroke="#ffffff" stroke-width="2.2" />
+      <line x1="24" y1="4" x2="18" y2="10" stroke="#ffffff" stroke-width="2.2" />
+      <line x1="4" y1="24" x2="10" y2="18" stroke="#ffffff" stroke-width="2.2" />
+      <line x1="24" y1="24" x2="18" y2="18" stroke="#ffffff" stroke-width="2.2" />
+    </svg>
+
+    <svg id="damage-arrow" viewBox="0 0 140 140">
+      <path d="M52 18 L70 4 L88 18" fill="none" stroke="#ef4444" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
+    <div id="target-tag" class="hidden"></div>
+    <div id="reload-bar-wrap" class="hidden"><div id="reload-bar"></div></div>
+    <div id="lock-prompt" class="hidden">Click arena to resume aiming</div>
+
+    <div class="bottom-left-hud">
+      <div class="hp-row">
+        <span class="hp-label">HEALTH</span>
+        <span class="hp-num" id="hud-hp">100</span>
+      </div>
+      <div class="hp-track"><div class="hp-fill" id="hud-hp-fill"></div></div>
+    </div>
+
+    <div class="bottom-right-hud">
+      <div class="weapon-name" id="hud-weapon">VX-47</div>
+      <div class="ammo-readout">
+        <span class="ammo-mag" id="hud-ammo">30</span>
+        <span class="ammo-res" id="hud-reserve">/ 120</span>
+      </div>
+      <div class="slot-pills" id="hud-slots">
+        <span class="slot-pill active">1</span>
+        <span class="slot-pill">2</span>
+        <span class="slot-pill">3</span>
+        <span class="slot-pill">4</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MOBILE TOUCH CONTROLS -->
+  <div id="touch-controls" class="hidden">
+    <div id="joy-zone">
+      <div id="joy-base"><div id="joy-knob"></div></div>
+    </div>
+    <div id="look-zone"></div>
+    <button class="t-btn" id="btn-fire">FIRE</button>
+    <button class="t-btn" id="btn-ads">ADS</button>
+    <button class="t-btn" id="btn-jump">JUMP</button>
+    <button class="t-btn" id="btn-crouch">DUCK</button>
+    <button class="t-btn" id="btn-reload">RLD</button>
+    <button class="t-btn" id="btn-swap">SWAP</button>
+  </div>
+
+  <!-- RESPAWN BANNER -->
+  <div id="respawn-banner" class="hidden">
+    <h2>ELIMINATED</h2>
+    <p id="respawn-countdown">RESPAWNING IN 3.0s</p>
+  </div>
+
+  <!-- PAUSE MODAL -->
+  <div id="pause-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-title">Match Paused</div>
+      <div style="overflow-x:auto;">
+        <table class="board-table">
+          <thead><tr><th>#</th><th>OPERATOR</th><th>K</th><th>D</th></tr></thead>
+          <tbody id="pause-board"></tbody>
+        </table>
+      </div>
+      <button class="btn-primary" id="btn-resume">Resume</button>
+      <button class="btn-secondary btn-danger" id="btn-quit">Exit to Menu</button>
+    </div>
+  </div>
+
+  <!-- MATCH END MODAL -->
+  <div id="end-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-title" id="end-title">VICTORY</div>
+      <div id="end-subtitle" style="font-size:13px;color:var(--muted);"></div>
+      <div style="overflow-x:auto;">
+        <table class="board-table">
+          <thead><tr><th>#</th><th>OPERATOR</th><th>K</th><th>D</th><th>K/D</th></tr></thead>
+          <tbody id="end-board"></tbody>
+        </table>
+      </div>
+      <button class="btn-primary" id="btn-play-again">Play Again</button>
+      <button class="btn-secondary" id="btn-end-menu">Main Menu</button>
+    </div>
+  </div>
+
+  <script type="module" src="./src/ui/app.js"></script>
+</body>
+</html>
