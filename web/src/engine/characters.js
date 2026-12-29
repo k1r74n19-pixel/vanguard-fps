@@ -11,7 +11,15 @@ function makeNameplateSprite(name, teamColor) {
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(1.55, 0.38, 1);
 
+  let lastKey = '';
   const draw = (label, hpRatio, color, showBar = true) => {
+    const cleanLabel = (label || 'UNIT').slice(0, 12).toUpperCase();
+    const clampedRatio = Math.max(0, Math.min(1, hpRatio));
+    const roundedHp = Math.round(clampedRatio * 100);
+    const key = `${cleanLabel}|${roundedHp}|${color}|${showBar ? 1 : 0}`;
+    if (key === lastKey) return;
+    lastKey = key;
+
     ctx.clearRect(0, 0, 256, 64);
     ctx.fillStyle = 'rgba(13, 18, 24, 0.72)';
     ctx.fillRect(24, 10, 208, showBar ? 42 : 30);
@@ -21,13 +29,13 @@ function makeNameplateSprite(name, teamColor) {
     ctx.font = 'bold 20px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText((label || 'UNIT').slice(0, 12).toUpperCase(), 130, 32);
+    ctx.fillText(cleanLabel, 130, 32);
 
     if (showBar) {
       ctx.fillStyle = 'rgba(255,255,255,0.2)';
       ctx.fillRect(42, 40, 174, 6);
-      ctx.fillStyle = hpRatio > 0.5 ? '#22c55e' : hpRatio > 0.25 ? '#f59e0b' : '#ef4444';
-      ctx.fillRect(42, 40, 174 * Math.max(0, Math.min(1, hpRatio)), 6);
+      ctx.fillStyle = clampedRatio > 0.5 ? '#22c55e' : clampedRatio > 0.25 ? '#f59e0b' : '#ef4444';
+      ctx.fillRect(42, 40, 174 * clampedRatio, 6);
     }
     tex.needsUpdate = true;
   };

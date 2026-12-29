@@ -38,8 +38,8 @@ html, body {
 #game-canvas {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   display: block;
 }
 
@@ -55,9 +55,10 @@ html, body {
   align-items: stretch;
   justify-content: flex-start;
   background: linear-gradient(90deg, rgba(10, 14, 19, 0.92) 0%, rgba(10, 14, 19, 0.68) 44%, rgba(10, 14, 19, 0.15) 100%);
-  padding: clamp(16px, 3vw, 40px);
+  padding: max(clamp(16px, 3vw, 40px), env(safe-area-inset-top)) max(clamp(16px, 3vw, 40px), env(safe-area-inset-right)) max(clamp(16px, 3vw, 40px), env(safe-area-inset-bottom)) max(clamp(16px, 3vw, 40px), env(safe-area-inset-left));
   z-index: 20;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .menu-panel {
@@ -392,8 +393,8 @@ html, body {
 
 #radar-canvas {
   position: absolute;
-  top: 14px;
-  left: 14px;
+  top: max(14px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
   width: 116px;
   height: 116px;
   border-radius: 50%;
@@ -402,7 +403,7 @@ html, body {
 
 .top-scoreboard {
   position: absolute;
-  top: 12px;
+  top: max(12px, env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -424,8 +425,8 @@ html, body {
 
 .top-right-hud {
   position: absolute;
-  top: 14px;
-  right: 14px;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -581,8 +582,8 @@ html, body {
 /* Bottom Status HUD */
 .bottom-left-hud {
   position: absolute;
-  left: 16px;
-  bottom: 16px;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
   background: var(--bg-glass);
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -604,8 +605,8 @@ html, body {
 
 .bottom-right-hud {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
   background: var(--bg-glass);
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -770,18 +771,18 @@ html, body {
 #btn-fire {
   width: 78px;
   height: 78px;
-  right: 26px;
-  bottom: 102px;
+  right: max(26px, calc(16px + env(safe-area-inset-right)));
+  bottom: max(102px, calc(88px + env(safe-area-inset-bottom)));
   background: rgba(229, 169, 60, 0.36);
   border: 2px solid var(--amber);
   font-size: 12px;
 }
 
-#btn-ads    { width: 54px; height: 54px; right: 116px; bottom: 114px; }
-#btn-jump   { width: 54px; height: 54px; right: 32px; bottom: 194px; }
-#btn-crouch { width: 50px; height: 50px; right: 116px; bottom: 178px; }
-#btn-reload { width: 50px; height: 50px; right: 178px; bottom: 118px; }
-#btn-swap   { width: 64px; height: 34px; border-radius: 17px; right: 18px; bottom: 264px; font-size: 10px; }
+#btn-ads    { width: 54px; height: 54px; right: max(116px, calc(106px + env(safe-area-inset-right))); bottom: max(114px, calc(100px + env(safe-area-inset-bottom))); }
+#btn-jump   { width: 54px; height: 54px; right: max(32px, calc(22px + env(safe-area-inset-right))); bottom: max(194px, calc(180px + env(safe-area-inset-bottom))); }
+#btn-crouch { width: 50px; height: 50px; right: max(116px, calc(106px + env(safe-area-inset-right))); bottom: max(178px, calc(164px + env(safe-area-inset-bottom))); }
+#btn-reload { width: 50px; height: 50px; right: max(178px, calc(168px + env(safe-area-inset-right))); bottom: max(118px, calc(104px + env(safe-area-inset-bottom))); }
+#btn-swap   { width: 64px; height: 34px; border-radius: 17px; right: max(18px, calc(10px + env(safe-area-inset-right))); bottom: max(264px, calc(250px + env(safe-area-inset-bottom))); font-size: 10px; }
 
 /* Pause & Match End Modals */
 .modal-backdrop {
@@ -792,8 +793,9 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   z-index: 30;
+  overflow-y: auto;
 }
 
 .modal-card {
@@ -845,20 +847,37 @@ html, body {
 
 /* Mobile landscape adjustments */
 @media (max-height: 540px) {
-  #radar-canvas { width: 88px; height: 88px; top: 8px; left: 8px; }
-  .top-scoreboard { top: 8px; padding: 4px 12px; }
-  .bottom-left-hud { bottom: 8px; left: 8px; padding: 6px 10px; min-width: 125px; }
-  .bottom-right-hud { bottom: 8px; right: 8px; padding: 6px 10px; min-width: 125px; }
+  #radar-canvas { width: 88px; height: 88px; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); }
+  .top-scoreboard { top: max(8px, env(safe-area-inset-top)); padding: 4px 12px; }
+  .top-right-hud { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
+  .bottom-left-hud { bottom: max(8px, env(safe-area-inset-bottom)); left: max(8px, env(safe-area-inset-left)); padding: 6px 10px; min-width: 125px; }
+  .bottom-right-hud { bottom: max(8px, env(safe-area-inset-bottom)); right: max(8px, env(safe-area-inset-right)); padding: 6px 10px; min-width: 125px; }
   .hp-num, .ammo-mag { font-size: 20px; }
-  .menu-overlay { padding: 12px 18px; }
-  .menu-panel { gap: 10px; }
-  .card { padding: 12px 14px; gap: 9px; }
-  #joy-base { bottom: 72px; left: 26px; width: 96px; height: 96px; }
+  .menu-overlay { padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); align-items: center; }
+  .menu-panel { width: min(620px, 100%); gap: 8px; }
+  .brand { gap: 10px; }
+  .brand-icon { width: 38px; height: 38px; border-radius: 9px; }
+  .brand h1 { font-size: 22px; }
+  .brand-sub { font-size: 10px; margin-top: 2px; letter-spacing: 0.16em; }
+  .tab-row { padding: 3px; gap: 4px; }
+  .tab-btn { padding: 7px 6px; font-size: 11px; }
+  .card { padding: 10px 12px; gap: 8px; border-radius: 11px; }
+  .field-label { font-size: 10px; margin-bottom: 3px; }
+  .input-text, .select-input { padding: 7px 10px; font-size: 13px; }
+  .chip { padding: 6px 4px; font-size: 10px; }
+  .btn-primary { padding: 10px 14px; font-size: 13px; }
+  .btn-secondary { padding: 8px 12px; font-size: 11px; }
+  #panel-bots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; align-items: end; }
+  #panel-bots > .btn-primary { grid-column: 1 / -1; }
+  .controls-hint { display: none; }
+  .modal-card { padding: 14px 16px; gap: 10px; max-height: 92vh; overflow-y: auto; }
+  .modal-title { font-size: 20px; }
+  #joy-base { bottom: max(72px, calc(60px + env(safe-area-inset-bottom))); left: max(26px, calc(16px + env(safe-area-inset-left))); width: 96px; height: 96px; }
   #joy-knob { width: 40px; height: 40px; left: 28px; top: 28px; }
-  #btn-fire { width: 68px; height: 68px; right: 20px; bottom: 82px; }
-  #btn-ads { width: 48px; height: 48px; right: 100px; bottom: 92px; }
-  #btn-jump { width: 48px; height: 48px; right: 26px; bottom: 162px; }
-  #btn-crouch { width: 44px; height: 44px; right: 98px; bottom: 150px; }
-  #btn-reload { width: 44px; height: 44px; right: 154px; bottom: 96px; }
-  #btn-swap { right: 16px; bottom: 222px; }
+  #btn-fire { width: 68px; height: 68px; right: max(20px, calc(12px + env(safe-area-inset-right))); bottom: max(82px, calc(70px + env(safe-area-inset-bottom))); }
+  #btn-ads { width: 48px; height: 48px; right: max(100px, calc(92px + env(safe-area-inset-right))); bottom: max(92px, calc(80px + env(safe-area-inset-bottom))); }
+  #btn-jump { width: 48px; height: 48px; right: max(26px, calc(18px + env(safe-area-inset-right))); bottom: max(162px, calc(150px + env(safe-area-inset-bottom))); }
+  #btn-crouch { width: 44px; height: 44px; right: max(98px, calc(90px + env(safe-area-inset-right))); bottom: max(150px, calc(138px + env(safe-area-inset-bottom))); }
+  #btn-reload { width: 44px; height: 44px; right: max(154px, calc(146px + env(safe-area-inset-right))); bottom: max(96px, calc(84px + env(safe-area-inset-bottom))); }
+  #btn-swap { right: max(16px, calc(8px + env(safe-area-inset-right))); bottom: max(222px, calc(210px + env(safe-area-inset-bottom))); }
 }

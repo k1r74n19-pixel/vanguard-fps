@@ -152,6 +152,7 @@ public class LanGameServer {
             res.put("httpPort", LAN_HTTP_PORT);
             res.put("roomCode", roomCode);
         } catch (Exception e) {
+            stopLanHost();
             try {
                 res.put("ok", false);
                 res.put("error", e.getMessage());
@@ -225,7 +226,8 @@ public class LanGameServer {
                 return;
             }
             if (target.equals("/") || target.isEmpty()) target = "/index.html";
-            if (target.contains("..")) target = "/index.html";
+            if (target.equals("/favicon.ico")) target = "/favicon.png";
+            if (target.contains("..") || !target.startsWith("/")) target = "/index.html";
             String assetPath = "www" + target;
             byte[] data = readAsset(assetPath);
             if (data == null) {
@@ -309,7 +311,10 @@ public class LanGameServer {
             while (lanRunning && !socket.isClosed()) {
                 int b0 = dis.readUnsignedByte();
                 int opcode = b0 & 0x0F;
-                if (opcode == 0x08) break; // Close
+                if (opcode == 0x08) { // Close handshake
+                    try { session.sendFrame(0x08, new byte[0]); } catch (Exception ignored) {}
+                    break;
+                }
 
                 int b1 = dis.readUnsignedByte();
                 boolean masked = (b1 & 0x80) != 0;
@@ -367,6 +372,8 @@ public class LanGameServer {
                     err.put("type", "error");
                     err.put("message", "Room is full (max 8 players).");
                     session.sendJson(err);
+                    try { Thread.sleep(50); } catch (InterruptedException ignored) {}
+                    try { session.sendFrame(0x08, new byte[0]); } catch (Exception ignored) {}
                     session.close();
                     return;
                 }
@@ -552,7 +559,8 @@ public class LanGameServer {
                     InetAddress a = addrs.nextElement();
                     if (a instanceof Inet4Address && !a.isLoopbackAddress()) {
                         String ip = a.getHostAddress();
-                        if (name.contains("wlan") || name.contains("ap") || name.contains("swlan")) {
+                        if (name.contains("wlan") || name.contains("ap") || name.contains("swlan")
+                                || name.contains("softap") || name.contains("rndis") || name.contains("tether")) {
                             return ip;
                         }
                         if (fallback.isEmpty()) fallback = ip;

@@ -6,7 +6,10 @@ import android.graphics.Color;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
@@ -16,6 +19,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 public class MainActivity extends Activity {
+    private static final String TAG = "VanguardFPS";
     private WebView webView;
     private LanGameServer lanServer;
     private LanDiscovery lanDiscovery;
@@ -25,8 +29,12 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
         getWindow().getDecorView().setBackgroundColor(Color.parseColor("#0d1218"));
-        applyImmersiveFullscreen();
 
         // Acquire Wi-Fi multicast lock so UDP LAN room beacons work reliably on Android phones
         try {
@@ -36,7 +44,9 @@ public class MainActivity extends Activity {
                 multicastLock.setReferenceCounted(false);
                 multicastLock.acquire();
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            Log.w(TAG, "MulticastLock unavailable: " + e.getMessage());
+        }
 
         lanServer = new LanGameServer(this);
         lanDiscovery = new LanDiscovery();
@@ -45,7 +55,9 @@ public class MainActivity extends Activity {
         int localPort = 0;
         try {
             localPort = lanServer.startLocalLoopbackHttp();
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to start local loopback HTTP server", e);
+        }
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#0d1218"));
@@ -71,12 +83,16 @@ public class MainActivity extends Activity {
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onConsoleMessage(ConsoleMessage msg) {
+                if (msg != null && msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    Log.e(TAG, "JS Error: " + msg.message() + " (" + msg.sourceId() + ":" + msg.lineNumber() + ")");
+                }
                 return true;
             }
         });
 
         webView.addJavascriptInterface(new AndroidBridge(), "VanguardAndroid");
         setContentView(webView);
+        applyImmersiveFullscreen();
 
         String url = localPort > 0
                 ? "http://127.0.0.1:" + localPort + "/index.html"
@@ -84,7 +100,17 @@ public class MainActivity extends Activity {
         webView.loadUrl(url);
     }
 
+    @SuppressWarnings("deprecation")
     private void applyImmersiveFullscreen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+            return;
+        }
         View decor = getWindow().getDecorView();
         int flags = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 | View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -105,6 +131,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (webView != null) webView.onResume();
+        if (lanDiscovery != null) lanDiscovery.start();
         applyImmersiveFullscreen();
     }
 
@@ -115,10 +142,20 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        // Keep accidental edge-swipes from killing mid-match gameplay immediately
+        // Let the game UI pause matches / close modals; exit app only from the main menu
         if (webView != null) {
-            webView.evaluateJavascript("if (window.vfpsHandleBack) window.vfpsHandleBack();", null);
+            webView.evaluateJavascript(
+                    "(function(){return window.vfpsHandleBack ? Boolean(window.vfpsHandleBack()) : false;})();",
+                    value -> {
+                        if (!"true".equals(value)) {
+                            MainActivity.super.onBackPressed();
+                        }
+                    }
+            );
+        } else {
+            super.onBackPressed();
         }
     }
 
