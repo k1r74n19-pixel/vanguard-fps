@@ -1,10 +1,15 @@
 import './hud.css';
 import { VanguardGame } from '../engine/game.js';
-import { NetClient, defaultServerWsUrl, getAndroidBridge } from '../engine/net.js';
+import { NetClient, defaultServerWsUrl, getAndroidBridge, normalizeWsUrl } from '../engine/net.js';
 import { sound } from '../engine/audio.js';
 
 const $ = (id) => document.getElementById(id);
+const androidBridge = getAndroidBridge();
+const detectedTouch = Boolean(androidBridge)
+  || (window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : false)
+  || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
 
+const storedTouch = localStorage.getItem('vfps_touch');
 const state = {
   mapId: 'outpost',
   mode: 'ffa',
@@ -12,8 +17,8 @@ const state = {
   weapon: 'vx47',
   botCount: 5,
   targetKills: 15,
-  isTouchDevice: window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : false,
-  touchForced: null,
+  isTouchDevice: detectedTouch,
+  touchForced: storedTouch === null ? null : storedTouch === '1',
   lastRoomConfig: null,
   lanPollTimer: null,
 };
@@ -29,12 +34,16 @@ $('set-vol').value = savedVol;
 $('set-vol-val').textContent = `${Math.round(savedVol * 100)}%`;
 sound.setVolume(savedVol);
 
-const savedAutoFire = localStorage.getItem('vfps_autofire') === '1' || state.isTouchDevice;
+const savedMute = localStorage.getItem('vfps_mute') === '1';
+$('set-mute').checked = savedMute;
+sound.setMuted(savedMute);
+
+const storedAutoFire = localStorage.getItem('vfps_autofire');
+const savedAutoFire = storedAutoFire === null ? state.isTouchDevice : storedAutoFire === '1';
 $('set-autofire').checked = savedAutoFire;
-$('set-touch').checked = state.isTouchDevice;
+$('set-touch').checked = state.touchForced !== null ? state.touchForced : state.isTouchDevice;
 
 // Show Android native LAN/Hotspot panel when inside APK
-const androidBridge = getAndroidBridge();
 if (androidBridge) {
   $('android-lan-box').classList.remove('hidden');
   $('android-lan-box').style.display = 'flex';
@@ -158,10 +167,12 @@ $('set-autofire').addEventListener('change', (e) => {
 });
 $('set-touch').addEventListener('change', (e) => {
   state.touchForced = e.target.checked;
+  localStorage.setItem('vfps_touch', e.target.checked ? '1' : '0');
   updateTouchVisibility();
 });
 $('set-mute').addEventListener('change', (e) => {
   sound.setMuted(e.target.checked);
+  localStorage.setItem('vfps_mute', e.target.checked ? '1' : '0');
 });
 
 // ==================== DEPLOY OFFLINE BOT MATCH ====================
@@ -171,6 +182,7 @@ $('btn-deploy').addEventListener('click', () => {
   $('menu-overlay').classList.add('hidden');
   $('hud').classList.remove('hidden');
   $('kill-feed').innerHTML = '';
+  resetTouchVisuals();
   game.startOfflineMatch({
     playerName: name,
     mapId: state.mapId,
@@ -223,9 +235,11 @@ function stopLanPolling() {
   }
 }
 
-async function connectMp(wsUrl, action, roomCode = '') {
+async function connectMp(rawWsUrl, action, roomCode = '', stopHostOnFail = false) {
+  const wsUrl = normalizeWsUrl(rawWsUrl);
   const name = $('player-name').value.trim().toUpperCase() || 'VANGUARD';
-  localStorage.setItem('vfps_server', wsUrl);
+  localStorage.setItem('vfps_name', name);
+  if (!stopHostOnFail) localStorage.setItem('vfps_server', wsUrl);
   setMpStatus('Connecting to server...', '');
   try {
     await net.connect(wsUrl, {
@@ -241,17 +255,20 @@ async function connectMp(wsUrl, action, roomCode = '') {
       },
     });
   } catch (err) {
+    if (stopHostOnFail) net.stopAndroidLanHost();
     setMpStatus(`Connection failed: ${err.message}. Check IP/port or start server.`, 'err');
   }
 }
 
 $('btn-create-mp').addEventListener('click', () => {
-  const url = $('mp-server-url').value.trim() || defaultServerWsUrl();
+  const url = normalizeWsUrl($('mp-server-url').value);
+  $('mp-server-url').value = url;
   connectMp(url, 'create');
 });
 
 $('btn-join-mp').addEventListener('click', () => {
-  const url = $('mp-server-url').value.trim() || defaultServerWsUrl();
+  const url = normalizeWsUrl($('mp-server-url').value);
+  $('mp-server-url').value = url;
   const code = $('mp-room-code').value.trim().toUpperCase();
   connectMp(url, 'join', code);
 });
@@ -260,15 +277,16 @@ $('btn-host-lan').addEventListener('click', () => {
   const name = $('player-name').value.trim().toUpperCase() || 'VANGUARD';
   const info = net.startAndroidLanHost(`${name}'S ROOM`);
   if (!info || !info.ok) {
-    setMpStatus('Could not start LAN server on this device.', 'err');
+    const errDetail = info?.error ? ` (${info.error})` : '';
+    setMpStatus(`Could not start LAN server on this device${errDetail}.`, 'err');
     return;
   }
   const hostWs = `ws://127.0.0.1:${info.wsPort || 8765}`;
   $('mp-server-url').value = info.ip ? `ws://${info.ip}:${info.wsPort || 8765}` : hostWs;
   $('lobby-host-info').innerHTML = info.ip
     ? `LAN IP: <strong>${escapeHtml(info.ip)}:${info.wsPort}</strong><br/>Browser URL: http://${escapeHtml(info.ip)}:${info.httpPort}`
-    : `Local server ready on port ${info.wsPort}`;
-  connectMp(hostWs, 'create');
+    : `Local server ready on port ${info.wsPort} (turn on Wi-Fi or Hotspot to let friends join)`;
+  connectMp(hostWs, 'create', '', true);
 });
 
 // Wire network events
@@ -316,6 +334,7 @@ net.on('match_started', (msg) => {
   $('end-modal').classList.add('hidden');
   $('hud').classList.remove('hidden');
   $('kill-feed').innerHTML = '';
+  resetTouchVisuals();
   game.startMultiplayerMatch(net, { ...msg, weapon: state.weapon });
   updateTouchVisibility();
   if (!isTouchActive()) game.requestPointerLock();
@@ -330,7 +349,7 @@ net.on('error', (msg) => {
 });
 
 net.on('close', () => {
-  if (game.phase === 'playing' && game.isMultiplayer) {
+  if ((game.phase === 'playing' || game.phase === 'paused' || game.phase === 'ended') && game.isMultiplayer) {
     exitToMainMenu();
     setMpStatus('Disconnected from host.', 'err');
   }
@@ -383,6 +402,8 @@ function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+let resetTouchVisuals = () => {};
+
 function updateHud(d) {
   $('hud-hp').textContent = d.hp;
   const fill = $('hud-hp-fill');
@@ -414,6 +435,10 @@ function updateHud(d) {
 
   $('hud-ping').classList.toggle('hidden', !d.isMp);
   if (d.isMp) $('hud-ping').textContent = `${d.rtt}ms`;
+
+  // Keep touch button highlights synchronized with weapon/reload/respawn state
+  $('btn-ads').classList.toggle('active', Boolean(game.touchAds && d.alive));
+  $('btn-crouch').classList.toggle('active', Boolean(game.touchCrouch));
 
   // Dynamic crosshair gap
   const gap = Math.round(7 + d.spread * 320);
@@ -500,30 +525,47 @@ function renderScoreTable(tbody, rows, includeKd) {
 }
 
 function openPauseModal() {
+  resetTouchVisuals();
+  $('touch-controls').classList.add('hidden');
   renderScoreTable($('pause-board'), game._getScoreboard(), false);
   $('pause-modal').classList.remove('hidden');
   $('lock-prompt').classList.add('hidden');
 }
 
 function showMatchEnd(info) {
+  resetTouchVisuals();
   $('touch-controls').classList.add('hidden');
   $('pause-modal').classList.add('hidden');
   $('end-modal').classList.remove('hidden');
-  $('end-title').textContent = info.won ? 'VICTORY' : 'DEFEAT';
+  $('end-title').textContent = info.winner === 'DRAW' ? 'DRAW' : (info.won ? 'VICTORY' : 'DEFEAT');
   $('end-title').className = `modal-title ${info.won ? 'win' : 'lose'}`;
   $('end-subtitle').textContent = info.mode === 'tdm'
     ? `Final Score: BLUE ${info.teamScores.blue} — ORANGE ${info.teamScores.orange} (${info.winner})`
     : `Match Winner: ${info.winner}`;
+  const playAgainBtn = $('btn-play-again');
+  if (game.isMultiplayer && net.connected && !net.isHost) {
+    playAgainBtn.textContent = 'Waiting for Host...';
+    playAgainBtn.disabled = true;
+    playAgainBtn.style.opacity = '0.6';
+  } else {
+    playAgainBtn.textContent = 'Play Again';
+    playAgainBtn.disabled = false;
+    playAgainBtn.style.opacity = '1';
+  }
   renderScoreTable($('end-board'), info.scoreboard, true);
 }
 
 function exitToMainMenu() {
+  resetTouchVisuals();
   $('pause-modal').classList.add('hidden');
   $('end-modal').classList.add('hidden');
   $('hud').classList.add('hidden');
   $('touch-controls').classList.add('hidden');
   $('respawn-banner').classList.add('hidden');
   $('menu-overlay').classList.remove('hidden');
+  $('mp-lobby-view').classList.add('hidden');
+  $('mp-connect-view').classList.remove('hidden');
+  $('mp-connect-view').style.display = 'flex';
   net.disconnect();
   net.stopAndroidLanHost();
   game.returnToMenu();
@@ -544,16 +586,16 @@ $('btn-resume').addEventListener('click', () => {
 $('btn-quit').addEventListener('click', exitToMainMenu);
 $('btn-end-menu').addEventListener('click', exitToMainMenu);
 $('btn-play-again').addEventListener('click', () => {
-  $('end-modal').classList.add('hidden');
   if (game.isMultiplayer && net.connected) {
     if (net.isHost) {
+      $('end-modal').classList.add('hidden');
       net.send({ type: 'start_match' });
-    } else {
-      exitToMainMenu();
     }
     return;
   }
+  $('end-modal').classList.add('hidden');
   $('kill-feed').innerHTML = '';
+  resetTouchVisuals();
   game.startOfflineMatch({
     playerName: $('player-name').value.trim().toUpperCase() || 'VANGUARD',
     mapId: state.mapId,
@@ -565,6 +607,28 @@ $('btn-play-again').addEventListener('click', () => {
   });
   updateTouchVisibility();
   if (!isTouchActive()) game.requestPointerLock();
+});
+
+// Keep inputs clean and Web Audio alive across app switching / calls on Android
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (game.phase === 'playing') {
+      game.clearInputs();
+      resetTouchVisuals();
+      if (!game.isMultiplayer) {
+        game.setPaused(true);
+        openPauseModal();
+      }
+    }
+  } else {
+    sound.unlock();
+  }
+});
+window.addEventListener('blur', () => {
+  if (game.phase === 'playing') {
+    game.clearInputs();
+    resetTouchVisuals();
+  }
 });
 
 // ==================== MOBILE DUAL-THUMB TOUCH CONTROLS ====================
@@ -584,8 +648,11 @@ $('btn-play-again').addEventListener('click', () => {
     joyId = t.identifier;
     joyOrigin = { x: t.clientX, y: t.clientY };
     const rect = joyZone.getBoundingClientRect();
-    joyBase.style.left = `${t.clientX - rect.left - 56}px`;
-    joyBase.style.bottom = `${rect.bottom - t.clientY - 56}px`;
+    const baseHalf = (joyBase.offsetWidth || 112) / 2;
+    const left = Math.max(4, Math.min(rect.width - baseHalf * 2 - 4, t.clientX - rect.left - baseHalf));
+    const bottom = Math.max(4, Math.min(rect.height - baseHalf * 2 - 4, rect.bottom - t.clientY - baseHalf));
+    joyBase.style.left = `${left}px`;
+    joyBase.style.bottom = `${bottom}px`;
     e.preventDefault();
   }, { passive: false });
 
@@ -691,19 +758,43 @@ $('btn-play-again').addEventListener('click', () => {
   tap('btn-crouch', (el) => { game.toggleCrouch(); el.classList.toggle('active', game.touchCrouch); });
   tap('btn-reload', () => game.triggerReload());
   tap('btn-swap', () => game.cycleWeapon(1));
+
+  resetTouchVisuals = () => {
+    joyId = null;
+    lookId = null;
+    fireId = null;
+    joyKnob.style.transform = 'translate(0, 0)';
+    fireBtn.classList.remove('active');
+    $('btn-ads').classList.remove('active');
+    $('btn-crouch').classList.toggle('active', Boolean(game.touchCrouch));
+  };
 })();
 
-// Android hardware back button handler
+// Android hardware back button handler (returns true when consumed, false to exit app)
 window.vfpsHandleBack = () => {
   if (game.phase === 'playing') {
     game.setPaused(true);
     openPauseModal();
-  } else if (game.phase === 'paused') {
+    return true;
+  }
+  if (game.phase === 'paused') {
     $('pause-modal').classList.add('hidden');
     game.setPaused(false);
     updateTouchVisibility();
-  } else if (game.phase === 'ended') {
-    exitToMainMenu();
+    return true;
   }
+  if (game.phase === 'ended') {
+    exitToMainMenu();
+    return true;
+  }
+  if (!$('mp-lobby-view').classList.contains('hidden')) {
+    $('btn-leave-lobby').click();
+    return true;
+  }
+  if (!$('panel-bots').classList.contains('hidden')) {
+    return false;
+  }
+  $('tab-bots').click();
+  return true;
 };
 

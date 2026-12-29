@@ -25,17 +25,45 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install Android SDK build-tools & platform
-        uses: android-actions/setup-android@v3
+      - name: Check server & config JS syntax
+        run: |
+          node --check server/server.js
+          node --check web/vite.config.js
 
-      - name: Install platform 35 and build-tools 35.0.0
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Install Android platform 35 and build-tools 35.0.0
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || ls -1 "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -z "$SDKMANAGER" ]]; then
+            echo "ERROR: sdkmanager not found under $SDK_ROOT"
+            exit 1
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
 
       - name: Install web dependencies
-        run: npm install --prefix web
+        run: npm ci --prefix web
 
       - name: Build & sign VanguardFPS.apk
-        run: chmod +x android/build-apk.sh && ./android/build-apk.sh
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "${KEYSTORE_B64:-}" ]]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+          else
+            unset KEYSTORE_PASS KEY_ALIAS KEY_PASS
+          fi
+          chmod +x android/build-apk.sh && ./android/build-apk.sh
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

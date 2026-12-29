@@ -192,10 +192,30 @@ export class VanguardGame {
     this.renderer.setSize(w, h, false);
   }
 
+  _disposeObject(root, disposeTextures = false) {
+    if (!root) return;
+    const sharedFlash = this.texBank ? this.texBank.muzzleFlash : null;
+    const mats = new Set();
+    root.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (Array.isArray(obj.material)) obj.material.forEach(m => mats.add(m));
+        else mats.add(obj.material);
+      }
+    });
+    for (const m of mats) {
+      if (disposeTextures && m.map && m.map !== sharedFlash) {
+        m.map.dispose();
+      }
+      m.dispose();
+    }
+  }
+
   loadMap(mapId) {
     this.mapId = mapId;
     if (this.mapGroup) {
       this.scene.remove(this.mapGroup);
+      this._disposeObject(this.mapGroup, true);
       this.mapGroup = null;
     }
     this._clearEntities();
@@ -209,20 +229,33 @@ export class VanguardGame {
   }
 
   _clearEntities() {
-    for (const m of this.botMeshes.values()) this.scene.remove(m);
+    for (const m of this.botMeshes.values()) {
+      this.scene.remove(m);
+      this._disposeObject(m, true);
+    }
     this.botMeshes.clear();
     this.bots = [];
 
     for (const r of this.remotes.values()) {
-      if (r.mesh) this.scene.remove(r.mesh);
+      if (r.mesh) {
+        this.scene.remove(r.mesh);
+        this._disposeObject(r.mesh, true);
+      }
     }
     this.remotes.clear();
   }
 
   _clearFx() {
-    for (const t of this.tracers) this.scene.remove(t.mesh);
+    for (const t of this.tracers) {
+      this.scene.remove(t.mesh);
+      t.mesh.geometry.dispose();
+      t.mat.dispose();
+    }
     this.tracers = [];
-    for (const s of this.sparks) this.scene.remove(s.mesh);
+    for (const s of this.sparks) {
+      this.scene.remove(s.mesh);
+      s.mesh.material.dispose();
+    }
     this.sparks = [];
   }
 
@@ -252,6 +285,9 @@ export class VanguardGame {
     let bestScore = -1;
     for (const sp of pool) {
       let minDist = 999;
+      if (this.phase === 'playing' && this.player.alive && (this.mode !== 'tdm' || this.player.team !== team)) {
+        minDist = Math.min(minDist, Math.hypot(this.player.pos.x - sp.x, this.player.pos.z - sp.z));
+      }
       for (const b of this.bots) {
         if (!b.alive) continue;
         if (this.mode === 'tdm' && b.team === team) continue;
@@ -464,11 +500,18 @@ export class VanguardGame {
       );
       const r = this.remotes.get(msg.id);
       if (r && r.mesh) r.mesh.userData.triggerFlash();
-      if (r) r.lastFireTime = performance.now();
+      if (r) {
+        r.lastFireTime = performance.now();
+      } else if (typeof msg.id === 'string' && msg.id.startsWith('bot_')) {
+        const bm = this.botMeshes.get(msg.id);
+        if (bm) bm.userData.triggerFlash();
+        const bot = this.bots.find(b => b.id === msg.id);
+        if (bot) bot.lastFireTime = performance.now();
+      }
     } else if (msg.type === 'hit') {
       if (msg.targetId === this.player.id && this.player.alive) {
         this._damageLocalPlayer(msg.damage, msg.attackerId, msg.attackerName, msg.attackerTeam, { x: msg.ax, y: msg.ay, z: msg.az }, msg.weaponId, msg.headshot);
-      } else if (msg.targetId.startsWith('bot_') && this.isMpHost) {
+      } else if (typeof msg.targetId === 'string' && msg.targetId.startsWith('bot_') && this.isMpHost) {
         const bot = this.bots.find(b => b.id === msg.targetId);
         if (bot && bot.alive) {
           this._damageBot(bot, msg.damage, msg.attackerId, msg.attackerName, msg.attackerTeam, { x: msg.ax, y: msg.ay, z: msg.az }, msg.weaponId, msg.headshot);
@@ -514,17 +557,32 @@ export class VanguardGame {
         p.mesh.visible = false;
       }
     } else if (msg.type === 'match_end') {
-      this._endMatch(msg.winner);
+      this._endMatch(msg.winner, msg.winnerId || null);
     } else if (msg.type === 'room_state' && msg.hostId) {
       this.isMpHost = msg.hostId === this.player.id;
     }
   }
 
+  clearInputs() {
+    this.keys.clear();
+    this.mouseDown = false;
+    this.touchFiring = false;
+    this.touchMove.x = 0;
+    this.touchMove.y = 0;
+    this.touchMove.active = false;
+    this.touchAds = false;
+    this.player.ads = false;
+    if (this.cb.onScope) this.cb.onScope(false);
+  }
+
   setPaused(paused) {
     if (this.phase === 'menu' || this.phase === 'ended') return;
     this.phase = paused ? 'paused' : 'playing';
-    if (paused && document.pointerLockElement) {
-      document.exitPointerLock();
+    if (paused) {
+      this.clearInputs();
+      if (document.pointerLockElement) {
+        document.exitPointerLock();
+      }
     }
   }
 
@@ -532,6 +590,8 @@ export class VanguardGame {
     this.phase = 'menu';
     this.isMultiplayer = false;
     this.net = null;
+    this.clearInputs();
+    this.touchCrouch = false;
     if (document.pointerLockElement) document.exitPointerLock();
     this.viewmodelAnchor.visible = false;
     if (this.cb.onScope) this.cb.onScope(false);
@@ -559,7 +619,7 @@ export class VanguardGame {
 
   addLookDelta(dx, dy) {
     if (this.phase !== 'playing' || !this.player.alive) return;
-    const fovScale = this.player.ads ? 0.55 : 1.0;
+    const fovScale = this.player.ads ? (this.currentWeapon.scoped ? 0.30 : 0.55) : 1.0;
     const sens = 0.0042 * this.sensitivity * fovScale;
     this.player.yaw -= dx * sens;
     this.player.pitch = Math.max(-1.42, Math.min(1.42, this.player.pitch - dy * sens));
@@ -657,7 +717,7 @@ export class VanguardGame {
 
   _handleMouseMove(e) {
     if (this.phase !== 'playing' || !this.pointerLocked || !this.player.alive) return;
-    const fovScale = this.player.ads ? 0.52 : 1.0;
+    const fovScale = this.player.ads ? (this.currentWeapon.scoped ? 0.30 : 0.52) : 1.0;
     const sens = 0.0022 * this.sensitivity * fovScale;
     this.player.yaw -= e.movementX * sens;
     this.player.pitch = Math.max(-1.44, Math.min(1.44, this.player.pitch - e.movementY * sens));
@@ -939,6 +999,7 @@ export class VanguardGame {
     if (this.isMultiplayer && !this.isMpHost) return;
 
     let winner = null;
+    let winnerId = null;
     if (this.mode === 'tdm') {
       if (this.teamScores.blue >= this.targetKills) winner = 'BLUE TEAM';
       else if (this.teamScores.orange >= this.targetKills) winner = 'ORANGE TEAM';
@@ -946,6 +1007,7 @@ export class VanguardGame {
       const all = this._getScoreboard();
       if (all.length > 0 && all[0].kills >= this.targetKills) {
         winner = all[0].name;
+        winnerId = all[0].id;
       }
     }
     if (!winner && this.matchTimeLeft <= 0) {
@@ -956,28 +1018,30 @@ export class VanguardGame {
       } else {
         const all = this._getScoreboard();
         winner = all[0]?.name || 'DRAW';
+        winnerId = all[0]?.id || null;
       }
     }
     if (winner) {
       if (this.isMultiplayer && this.net) {
-        this.net.send({ type: 'match_end', winner });
+        this.net.send({ type: 'match_end', winner, winnerId });
       }
-      this._endMatch(winner);
+      this._endMatch(winner, winnerId);
     }
   }
 
-  _endMatch(winner) {
+  _endMatch(winner, winnerId = null) {
     if (this.phase === 'ended') return;
     this.phase = 'ended';
+    this.clearInputs();
     if (document.pointerLockElement) document.exitPointerLock();
     if (this.cb.onScope) this.cb.onScope(false);
     const board = this._getScoreboard();
     const won = this.mode === 'tdm'
       ? winner === (this.player.team === 'blue' ? 'BLUE TEAM' : 'ORANGE TEAM')
-      : winner === this.player.name;
+      : (winnerId ? winnerId === this.player.id : winner === this.player.name);
     sound.playMatchEnd(won);
     if (this.cb.onMatchEnd) {
-      this.cb.onMatchEnd({ winner, won, scoreboard: board, mode: this.mode, teamScores: { ...this.teamScores } });
+      this.cb.onMatchEnd({ winner, winnerId, won, scoreboard: board, mode: this.mode, teamScores: { ...this.teamScores } });
     }
   }
 
@@ -1594,6 +1658,7 @@ export class VanguardGame {
     window.removeEventListener('mouseup', this._onMouseUp);
     window.removeEventListener('wheel', this._onWheel);
     document.removeEventListener('pointerlockchange', this._onPointerLockChange);
+    this.canvas.removeEventListener('contextmenu', this._onContext);
     this.renderer.dispose();
   }
 }

@@ -189,6 +189,17 @@ export class NetClient {
   }
 }
 
+export function normalizeWsUrl(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return defaultServerWsUrl();
+  if (/^wss?:\/\//i.test(trimmed)) return trimmed;
+  if (/^https:\/\//i.test(trimmed)) return `wss://${trimmed.slice(8)}`;
+  if (/^http:\/\//i.test(trimmed)) return `ws://${trimmed.slice(7)}`;
+  const hostPart = trimmed.split('/')[0];
+  const hasPort = /:\d+$/.test(hostPart) || hostPart.endsWith(']');
+  return `ws://${hasPort ? trimmed : `${trimmed}:8765`}`;
+}
+
 export function defaultServerWsUrl() {
   if (typeof window === 'undefined') return 'ws://localhost:8765';
   const loc = window.location;

@@ -52,7 +52,10 @@ public class LanDiscovery {
                         rooms.put(key, new Entry(o, System.currentTimeMillis()));
                     } catch (Exception ignored) {}
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                if (running) {
+                    android.util.Log.w("VanguardFPS", "LAN discovery stopped: " + e.getMessage());
+                }
             } finally {
                 stop();
             }
